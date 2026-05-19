@@ -6,6 +6,7 @@
 import itertools
 import logging
 import math
+import time
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -633,6 +634,8 @@ def run_folding_on_context(
     ##
     ## Prepare batch
     ##
+    
+    t0 = time.time()
 
     # Collate inputs into batch
     collator = Collate(
@@ -676,6 +679,9 @@ def run_folding_on_context(
     ## Run the features through the feature embedder
     ##
 
+    t1 = time.time()
+    logging.info(f"Batch preparation took {t1 - t0:.2f} seconds")
+
     with _component_moved_to("feature_embedding.pt", device) as feature_embedding:
         embedded_features = feature_embedding.forward(
             crop_size=model_size,
@@ -702,6 +708,9 @@ def run_folding_on_context(
     ## Separate from other feature embeddings due to export limitations
     ##
 
+    t2 = time.time()
+    logging.info(f"Feature embedding took {t2 - t1:.2f} seconds")
+
     bond_ft_gen = TokenBondRestraint()
     bond_ft = bond_ft_gen.generate(batch=batch).data
     with _component_moved_to("bond_loss_input_proj.pt", device) as bond_loss_input_proj:
@@ -717,6 +726,9 @@ def run_folding_on_context(
     ##
     ## Run the inputs through the token input embedder
     ##
+
+    t3 = time.time()
+    logging.info(f"Bond feature generator took {t3 - t2:.2f} seconds")
 
     with _component_moved_to("token_embedder.pt", device) as token_input_embedder:
         token_input_embedder_outputs: tuple[Tensor, ...] = token_input_embedder.forward(
@@ -740,6 +752,9 @@ def run_folding_on_context(
     ##
     ## Run the input representations through the trunk
     ##
+
+    t4 = time.time()
+    logging.info(f"Token input embedder took {t4 - t3:.2f} seconds")
 
     # Recycle the representations by feeding the output back into the trunk as input for
     # the subsequent recycle
@@ -782,6 +797,9 @@ def run_folding_on_context(
     ##
     ## Denoise the trunk representation by passing it through the diffusion module
     ##
+
+    t5 = time.time()
+    logging.info(f"Trunk execution (including recycles) took {t5 - t4:.2f} seconds")
 
     atom_single_mask = atom_single_mask.to(device)
 
@@ -977,6 +995,10 @@ def run_folding_on_context(
         )
     else:
         msa_plot_path = None
+
+    t6 = time.time()
+    logging.info(f"Diffusion execution took {t6 - t5:.2f} seconds")
+    logging.info(f"Total folding time: {t6 - t0:.2f} seconds")
 
     cif_paths: list[Path] = []
     ranking_data: list[SampleRanking] = []
